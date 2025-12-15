@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小恩的一天 | 大學生生活模擬</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        .fade-in { animation: fadeIn 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .bounce { animation: bounce 1s infinite; }
+        @keyframes bounce { 0%, 100% { transform: translateY(-25%); animation-timing-function: cubic-bezier(0.8, 0, 1, 1); } 50% { transform: translateY(0); animation-timing-function: cubic-bezier(0, 0, 0.2, 1); } }
+        
+        /* 進度條過渡動畫 */
+        .progress-bar { transition: width 0.5s ease-out; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center justify-center overflow-hidden transition-colors duration-1000" id="body-bg">
+
+    <!-- 遊戲容器 -->
+    <div id="app" class="w-full max-w-md p-4 flex flex-col h-screen max-h-[900px]">
+        <!-- 內容將由 JavaScript 動態渲染 -->
+    </div>
+
+    <script>
+        // --- 1. 遊戲資料設定 ---
+        const SCENARIOS = [
+            {
+                id: 'morning',
+                time: '早上 07:30',
+                icon: 'sun',
+                iconColor: 'text-yellow-500',
+                bg: 'from-blue-100 to-orange-100',
+                themeColor: 'text-orange-600',
+                title: '鬧鐘響起',
+                description: '又是新的一天，鬧鐘無情地響了。小恩覺得眼皮好重...',
+                choices: [
+                    { text: '立刻起床，迎接挑戰！', effect: { energy: -10, mood: 0, progress: 15 } },
+                    { text: '再睡 20 分鐘...就一下下', effect: { energy: 10, mood: 5, progress: -10 } }
+                ]
+            },
+            {
+                id: 'noon',
+                time: '中午 12:00',
+                icon: 'coffee',
+                iconColor: 'text-amber-700', // brown-600 -> amber-700 for tailwind cdn safety
+                bg: 'from-yellow-50 to-orange-200',
+                themeColor: 'text-yellow-700',
+                title: '午休時光',
+                description: '終於到了午餐時間，肚子餓得咕嚕叫。',
+                choices: [
+                    { text: '好好吃飯，享受美食', effect: { energy: 10, mood: 15, progress: 0 } },
+                    { text: '邊吃邊滑手機追劇', effect: { energy: 0, mood: 10, progress: 0 } },
+                    { text: '邊吃邊趕報告', effect: { energy: -5, mood: -10, progress: 15 } }
+                ]
+            },
+            {
+                id: 'afternoon',
+                time: '下午 15:30',
+                icon: 'book-open',
+                iconColor: 'text-blue-600',
+                bg: 'from-orange-100 to-purple-100',
+                themeColor: 'text-purple-700',
+                title: '代辦事項堆積',
+                description: '下午是意志力最薄弱的時候，但事情好像還有很多。',
+                choices: [
+                    { text: '喝杯咖啡，認真把事情做完', effect: { energy: -15, mood: -5, progress: 20 } },
+                    { text: '先放空一下，看窗外發呆', effect: { energy: 5, mood: 15, progress: -10 } }
+                ]
+            },
+            {
+                id: 'night',
+                time: '晚上 22:00',
+                icon: 'moon',
+                iconColor: 'text-indigo-600',
+                bg: 'from-indigo-900 to-gray-900',
+                textColor: 'text-white',
+                themeColor: 'text-indigo-300',
+                title: '一天的尾聲',
+                description: '回到家洗完澡，終於可以躺在床上了。',
+                choices: [
+                    { text: '放下手機，早點睡覺', effect: { energy: 20, mood: 5, progress: 5 } },
+                    { text: '報復性熬夜！滑手機到兩點', effect: { energy: -20, mood: 20, progress: -10 } }
+                ]
+            }
+        ];
+
+        // --- 2. 遊戲狀態管理 ---
+        let gameState = {
+            screen: 'start', // start, playing, result
+            timeIndex: 0,
+            stats: {
+                energy: 50,
+                mood: 50,
+                progress: 50
+            },
+            lastChange: null
+        };
+
+        const app = document.getElementById('app');
+        const bodyBg = document.getElementById('body-bg');
+
+        // --- 3. 核心邏輯 ---
+
+        function initGame() {
+            renderStartScreen();
+        }
+
+        function startGame() {
+            gameState.stats = { energy: 50, mood: 50, progress: 50 };
+            gameState.timeIndex = 0;
+            gameState.lastChange = null;
+            gameState.screen = 'playing';
+            renderGameScreen();
+        }
+
+        function handleChoice(choiceEffect) {
+            // 更新數值
+            gameState.stats.energy = Math.min(100, Math.max(0, gameState.stats.energy + choiceEffect.energy));
+            gameState.stats.mood = Math.min(100, Math.max(0, gameState.stats.mood + choiceEffect.mood));
+            gameState.stats.progress = Math.min(100, Math.max(0, gameState.stats.progress + choiceEffect.progress));
+            
+            gameState.lastChange = choiceEffect;
+            
+            // 重新渲染以顯示變化動畫
+            renderGameScreen();
+
+            // 延遲後進入下一階段
+            setTimeout(() => {
+                if (gameState.timeIndex < SCENARIOS.length - 1) {
+                    gameState.timeIndex++;
+                    gameState.lastChange = null;
+                    renderGameScreen();
+                } else {
+                    gameState.screen = 'result';
+                    gameState.lastChange = null;
+                    renderResultScreen();
+                }
+            }, 800);
+        }
+
+        function getEnding() {
+            const { energy, mood, progress } = gameState.stats;
+            
+            if (energy > 60 && mood > 60 && progress > 60) {
+                return { title: "🌟 充實又平衡的一天", desc: "你是時間管理大師嗎？不僅事情做完了，心情跟體力都還維持得很好！", color: "text-yellow-600" };
+            }
+            if (energy < 30) {
+                return { title: "😴 有點累的一天", desc: "今天好像透支了太多體力... 小恩現在只想當一坨會呼吸的肉塊。", color: "text-gray-600" };
+            }
+            if (mood > 70 && progress < 40) {
+                return { title: "🙂 開心但拖延的一天", desc: "雖然今天過得很爽，但看著未完成的代辦事項，明天的你會感謝今天的你嗎？", color: "text-pink-600" };
+            }
+            if (progress > 80 && mood < 40) {
+                return { title: "🤖 工作狂的一天", desc: "進度條拉滿了，但小恩的心情有點灰暗。記得對自己好一點啊！", color: "text-blue-600" };
+            }
+            return { title: "🌱 平凡的一天", desc: "不好也不壞，這就是大學生的日常。明天繼續加油吧！", color: "text-green-600" };
+        }
+
+        // --- 4. 渲染函數 (View) ---
+
+        function updateBackground(bgClass) {
+            // 移除所有可能的背景類別，然後添加新的
+            bodyBg.className = `bg-gradient-to-b ${bgClass} min-h-screen flex flex-col items-center justify-center overflow-hidden transition-colors duration-1000`;
+        }
+
+        // 輔助：生成數值條 HTML
+        function renderStatBar(iconName, label, value, changeKey) {
+            let changeHtml = '';
+            if (gameState.lastChange && gameState.lastChange[changeKey] !== 0) {
+                const isPos = gameState.lastChange[changeKey] > 0;
+                const color = isPos ? 'text-green-500' : 'text-red-500';
+                const arrow = isPos ? 'arrow-up' : 'arrow-down';
+                changeHtml = `<span class="text-xs font-bold ml-1 bounce ${color} inline-flex items-center"><i data-lucide="${arrow}" class="w-3 h-3"></i></span>`;
+            }
+
+            let barColor = value < 30 ? 'bg-red-400' : value > 70 ? 'bg-green-400' : 'bg-blue-400';
+
+            return `
+                <div class="flex flex-col gap-1 w-full mb-3">
+                    <div class="flex justify-between items-center text-sm font-medium opacity-80">
+                        <div class="flex items-center gap-1">
+                            <i data-lucide="${iconName}" class="w-4 h-4"></i>
+                            <span>${label}</span>
+                        </div>
+                        <div class="flex items-center h-4">
+                            ${changeHtml}
+                        </div>
+                    </div>
+                    <div class="h-3 w-full bg-gray-200/50 rounded-full overflow-hidden backdrop-blur-sm border border-white/30">
+                        <div class="h-full progress-bar ${barColor}" style="width: ${value}%"></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 畫面 1: 開始
+        function renderStartScreen() {
+            updateBackground('from-blue-400 to-indigo-500');
+            app.innerHTML = `
+                <div class="bg-white/95 p-8 rounded-3xl shadow-2xl w-full text-center space-y-8 backdrop-blur-md fade-in m-auto">
+                    <div class="space-y-2">
+                        <h1 class="text-4xl font-bold text-indigo-600 tracking-wider">小恩的一天</h1>
+                        <p class="text-gray-500 text-lg">Daily Life of En</p>
+                    </div>
+                    
+                    <div class="py-6 flex justify-center space-x-4">
+                        <div class="bg-blue-100 p-3 rounded-full"><i data-lucide="sun" class="text-blue-500 w-6 h-6"></i></div>
+                        <div class="bg-orange-100 p-3 rounded-full"><i data-lucide="coffee" class="text-orange-500 w-6 h-6"></i></div>
+                        <div class="bg-indigo-100 p-3 rounded-full"><i data-lucide="moon" class="text-indigo-500 w-6 h-6"></i></div>
+                    </div>
+
+                    <p class="text-gray-600 leading-relaxed">
+                        在這平凡的一天裡，你的每一個微小選擇，<br/>都將決定今天的模樣。
+                    </p>
+                    
+                    <button onclick="startGame()" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xl font-bold transition transform hover:scale-105 shadow-lg flex items-center justify-center gap-2 cursor-pointer">
+                        開始這一天 <i data-lucide="sun" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        // 畫面 2: 遊戲進行
+        function renderGameScreen() {
+            const currentScene = SCENARIOS[gameState.timeIndex];
+            const isNight = gameState.timeIndex === 3;
+            
+            updateBackground(currentScene.bg);
+
+            const textColorClass = isNight ? 'text-white' : 'text-gray-800';
+            const panelBgClass = isNight ? 'bg-gray-800/80 text-white' : 'bg-white/80 text-gray-800';
+
+            // 生成選項按鈕
+            const choicesHtml = currentScene.choices.map((choice, idx) => `
+                <button onclick='handleChoice(${JSON.stringify(choice.effect)})' 
+                    class="w-full p-5 bg-white hover:bg-gray-50 text-gray-800 rounded-xl shadow-md border-2 border-transparent hover:border-indigo-200 transition-all transform active:scale-95 text-left group mb-3 cursor-pointer">
+                    <div class="flex items-center justify-between">
+                        <span class="text-lg font-medium group-hover:text-indigo-600 transition-colors">${choice.text}</span>
+                        <span class="text-gray-300 group-hover:text-indigo-400">➜</span>
+                    </div>
+                </button>
+            `).join('');
+
+            app.innerHTML = `
+                <div class="w-full fade-in flex flex-col h-full justify-between">
+                    <!-- 頂部狀態列 -->
+                    <div class="w-full p-4 rounded-2xl ${panelBgClass} backdrop-blur-md shadow-lg transition-all duration-500 mb-4">
+                        <div class="flex justify-between items-end mb-4 border-b border-gray-200/20 pb-2">
+                            <h2 class="text-xl font-bold tracking-tight">${currentScene.time}</h2>
+                            <span class="text-sm opacity-70">Day 1</span>
+                        </div>
+                        <div class="space-y-1">
+                            ${renderStatBar('battery', '精力', gameState.stats.energy, 'energy')}
+                            ${renderStatBar('smile', '心情', gameState.stats.mood, 'mood')}
+                            ${renderStatBar('book-open', '進度', gameState.stats.progress, 'progress')}
+                        </div>
+                    </div>
+
+                    <!-- 情境區 -->
+                    <div class="flex-1 flex flex-col justify-center space-y-6">
+                        <div class="text-center space-y-4 ${textColorClass}">
+                            <div class="mx-auto w-24 h-24 rounded-full flex items-center justify-center bg-white shadow-lg ${currentScene.themeColor}">
+                                <i data-lucide="${currentScene.icon}" class="w-12 h-12"></i>
+                            </div>
+                            <h3 class="text-3xl font-bold drop-shadow-sm">${currentScene.title}</h3>
+                            <p class="text-lg opacity-90 leading-relaxed px-4 drop-shadow-sm">
+                                ${currentScene.description}
+                            </p>
+                        </div>
+                        
+                        <!-- 選項區 -->
+                        <div class="pt-4 pb-8">
+                            ${choicesHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        // 畫面 3: 結算
+        function renderResultScreen() {
+            updateBackground('from-indigo-900 to-purple-900');
+            const ending = getEnding();
+
+            app.innerHTML = `
+                <div class="bg-white p-8 rounded-3xl shadow-2xl w-full text-center space-y-6 fade-in m-auto">
+                    <h2 class="text-2xl font-bold text-gray-400">一天結束了</h2>
+                    
+                    <div class="py-4">
+                        <h3 class="text-3xl font-bold ${ending.color} mb-2">${ending.title}</h3>
+                        <p class="text-gray-600 text-lg leading-relaxed">${ending.desc}</p>
+                    </div>
+
+                    <div class="bg-gray-50 rounded-2xl p-6 space-y-4 text-left">
+                        <h4 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-2">最終狀態</h4>
+                        ${renderStatBar('battery', '精力狀態', gameState.stats.energy, null)}
+                        ${renderStatBar('smile', '心情指數', gameState.stats.mood, null)}
+                        ${renderStatBar('book-open', '進度完成', gameState.stats.progress, null)}
+                    </div>
+
+                    <button onclick="startGame()" class="w-full py-3 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-bold transition flex items-center justify-center gap-2 cursor-pointer">
+                        <i data-lucide="rotate-ccw" class="w-5 h-5"></i> 再玩一次
+                    </button>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        // 初始化
+        initGame();
+
+    </script>
+</body>
+</html>
